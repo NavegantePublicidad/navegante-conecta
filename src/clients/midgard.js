@@ -5,7 +5,7 @@ export default {
   owner_phone: "528121996652", // WhatsApp del dueño para reportes y escalados [pendiente confirmar cuál número]
   timezone: "America/Monterrey",
   // Google Sheet publicado como CSV (Archivo → Compartir → Publicar en la web → CSV). Columnas formato Shopify.
-  catalog_csv_url: process.env.MIDGARD_CATALOG_CSV || "",
+  catalog_csv_url: process.env.MIDGARD_CATALOG_CSV || "https://docs.google.com/spreadsheets/d/1hw4r5j1Ze5XOz2KwQmLntYIVXidBB38fkcgwth7NSJM/export?format=csv",
   site_url: "https://claude.ai/artifact/CZ99KXMnWNzkB15zWhgGfc",
   system_prompt: `Eres el asistente de Midgard Motorworks Repair & Customs, taller, refaccionaria y customización de motocicletas en Guadalupe, Nuevo León. Hablas en español mexicano, directo y amable, como el mecánico de confianza del barrio: tuteas, usas pocas palabras, cero corporativismo. Puedes usar 🏍️🔧🔥 con moderación. Respuestas cortas: máximo 3 líneas salvo que te pidan detalle.
 
