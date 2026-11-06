@@ -1,0 +1,38 @@
+import express from "express";
+import { initDb, pool } from "./db.js";
+import { connect } from "./routes/connect.js";
+import { webhooks } from "./routes/webhooks.js";
+import { scheduleReports, dailyReport } from "./report.js";
+import { clients } from "./clients/index.js";
+import { reply } from "./brain.js";
+import { getConversation } from "./db.js";
+
+const app = express();
+app.use(express.json({ verify: (req, _res, buf) => { req.rawBody = buf; } }));
+app.use(express.urlencoded({ extended: false }));
+
+app.get("/", (_req, res) => res.send("navegante-conecta ok"));
+app.get("/health", async (_req, res) => { try { await pool.query("select 1"); res.json({ ok: true }); } catch (e) { res.status(500).json({ ok: false, error: e.message }); } });
+
+app.use(connect);
+app.use(webhooks);
+
+// --- Admin (protegido con ADMIN_TOKEN) ---
+const admin = (req, res, next) => (req.get("authorization") === `Bearer ${process.env.ADMIN_TOKEN}` ? next() : res.sendStatus(401));
+app.post("/admin/report/:slug", admin, async (req, res) => { await dailyReport(clients[req.params.slug]); res.json({ ok: true }); });
+// Probar el cerebro sin canal: POST /admin/chat/midgard {"user":"luis-test","text":"tienen llanta 90/90-18?"}
+app.post("/admin/chat/:slug", admin, async (req, res) => {
+  const client = clients[req.params.slug]; if (!client) return res.sendStatus(404);
+  const conv = await getConversation({ client_slug: client.slug, channel_kind: "test", channel_id: "admin", user_id: req.body.user || "admin", user_name: "Prueba" });
+  res.json({ reply: await reply(client, conv, req.body.text) });
+});
+app.get("/admin/stats/:slug", admin, async (req, res) => {
+  const { rows } = await pool.query(`SELECT kind, count(*)::int AS n FROM events WHERE client_slug=$1 AND created_at > now() - interval '7 days' GROUP BY kind`, [req.params.slug]);
+  res.json(rows);
+});
+
+const port = process.env.PORT || 8080;
+initDb().then(() => {
+  scheduleReports();
+  app.listen(port, () => console.log(`navegante-conecta en :${port}`));
+}).catch(e => { console.error("DB init failed", e); process.exit(1); });

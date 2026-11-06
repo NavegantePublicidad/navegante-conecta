@@ -1,0 +1,15 @@
+{
+  "name": "navegante-conecta",
+  "version": "0.1.0",
+  "description": "Cerebro de mensajes de Navegante: Messenger, Instagram DM y WhatsApp (Evolution) con Claude, catálogo en Google Sheets y reporte nocturno al dueño.",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": { "start": "node src/index.js", "dev": "node --watch src/index.js" },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.52.0",
+    "express": "^4.21.2",
+    "node-cron": "^3.0.3",
+    "pg": "^8.13.1"
+  }
+}

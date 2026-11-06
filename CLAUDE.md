@@ -1,0 +1,35 @@
+# navegante-conecta — contexto para agentes
+
+Cerebro de mensajes de Navegante Publicidad para los "perritos" (demos usables). Un servicio, muchos clientes: cada cliente es un archivo en `src/clients/` y se conecta con un login de Facebook.
+
+## Qué hace
+- `/conectar/:slug` → botón "Continuar con Facebook" (Facebook Login for Business, config `META_LOGIN_CONFIG_ID`) → `/oauth/callback` guarda token de página + IG en Postgres y suscribe webhooks `messages`, `messaging_postbacks`.
+- `/conectar/:slug/whatsapp` → QR de Evolution API para el número del cliente.
+- `/webhooks/meta` (Messenger + Instagram), `/webhooks/evolution/:slug` (WhatsApp cliente), `/webhooks/wa` (respuestas del dueño vía WhatsApp Cloud · app Navegante Bot).
+- `src/brain.js`: Claude (`ANTHROPIC_MODEL`) con tools `buscar_producto` (Google Sheet CSV, columnas Shopify), `agendar_cita`, `crear_pedido`, `escalar`. Historial por conversación en Postgres (últimos 20 mensajes).
+- `src/report.js`: cron 20:00 hora del cliente → reporte al WhatsApp del dueño. El dueño responde `"<id> texto"` y el texto llega al cliente final; la conversación vuelve a modo bot.
+
+## Reglas
+1. Nunca inventar precios: si `buscar_producto` no regresa nada, el prompt obliga a escalar.
+2. Solo se responde a quien escribe primero (ventana de 24 h de Meta). Nada de mensajes salientes a clientes finales fuera de una conversación, salvo las respuestas del dueño a un pendiente.
+3. Un cliente nuevo = copiar `src/clients/midgard.js`, cambiar datos, registrar en `src/clients/index.js`. No tocar el cerebro.
+4. Tokens de página viven en `channels.token`. No loguearlos.
+5. Meta exige 200 en < 20 s: los webhooks responden primero y procesan después.
+
+## Apps de Meta
+- Navegante Conecta `1022901256793532` (Messenger/IG de clientes). Config de login `1124057303570099`. Verify token = `META_VERIFY_TOKEN`.
+- Navegante Bot `2033937960582619` (WhatsApp Cloud de Navegante, para reportes al dueño). Su webhook de WhatsApp debe apuntar a `${PUBLIC_URL}/webhooks/wa`.
+
+## Despliegue (EasyPanel, proyecto `n8n`)
+- Servicio tipo Github: `NavegantePublicidad/navegante-conecta`, Dockerfile en raíz, puerto 8080.
+- Postgres existente: crear base `conecta` (`CREATE DATABASE conecta;`) y poner `DATABASE_URL`.
+- Evolution API como servicio aparte en el mismo proyecto (imagen `atendai/evolution-api:v2.2.3`), con `AUTHENTICATION_API_KEY` = `EVOLUTION_API_KEY`.
+- Variables: ver `.env.example`.
+
+## Probar sin canales
+`curl -X POST $PUBLIC_URL/admin/chat/midgard -H "authorization: Bearer $ADMIN_TOKEN" -H "content-type: application/json" -d '{"user":"t1","text":"tienen llanta 90/90-18?"}'`
+
+## Pendientes
+- App Review de Navegante Conecta (`pages_messaging`, `instagram_manage_messages`, `pages_manage_metadata`) + verificación del negocio "IAs" (enviada 2026-11-06).
+- `agendar_cita` hoy solo registra y avisa; integrar Google Calendar en fase 2.
+- Comentarios públicos de FB/IG y reseñas de Google: fase 2.
