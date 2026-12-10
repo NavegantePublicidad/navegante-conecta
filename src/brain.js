@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { searchCatalog } from "./catalog.js";
 import { addMessage, history, logEvent, setStatus, pool } from "./db.js";
 import { notifyOwner } from "./channels/wacloud.js";
+import { normalizePhone } from "./phone.js";
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
@@ -40,7 +41,7 @@ async function runTool(name, input, ctx) {
   if (name === "escalar") {
     const { rows } = await pool.query(
       `INSERT INTO pending_actions (client_slug,owner_phone,kind,summary,conversation_id) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-      [client.slug, client.owner_phone, input.motivo, input.resumen, conversation.id]);
+      [client.slug, normalizePhone(client.owner_phone), input.motivo, input.resumen, conversation.id]);
     await setStatus(conversation.id, "human");
     const wa_status = await notifyOwner(client, `⚠️ Para ti (#${rows[0].id}, ${input.motivo}): ${input.resumen}\nResponde "${rows[0].id} tu respuesta" y se la mando al cliente.`);
     await logEvent(client.slug, "escalado", { ...input, conversation_id: conversation.id, pending_id: rows[0].id, wa_status: wa_status ?? null });

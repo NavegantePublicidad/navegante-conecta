@@ -6,6 +6,7 @@ import { reply } from "../brain.js";
 import { sendText, userName } from "../channels/meta.js";
 import { sendWa } from "../channels/evolution.js";
 import { sendWaCloud } from "../channels/wacloud.js";
+import { normalizePhone } from "../phone.js";
 
 export const webhooks = Router();
 
@@ -106,8 +107,11 @@ webhooks.post("/webhooks/wa", async (req, res) => {
         const from = m.from, text = m.text.body.trim();
         const mt = text.match(/^(\d+)\s*(.*)$/s); if (!mt) { logEvento({ ...base, resultado: "ignorado", detalle: "no empieza con número de pendiente" }); continue; }
         const id = Number(mt[1]), answer = mt[2].trim();
-        const { rows } = await pool.query(`SELECT p.*, c.channel_kind, c.channel_id, c.user_id FROM pending_actions p JOIN conversations c ON c.id=p.conversation_id WHERE p.id=$1 AND p.owner_phone=$2`, [id, from]);
-        const p = rows[0]; if (!p) { await sendWaCloud(from, `No encuentro el pendiente #${id}.`); logEvento({ ...base, resultado: "ignorado", detalle: `pendiente #${id} no encontrado para este número` }); continue; }
+        // El remitente y el owner_phone guardado se comparan normalizados (MX: 521XXXXXXXXXX = 52XXXXXXXXXX); así
+        // también sirven los pendientes que se guardaron antes de normalizar.
+        const { rows } = await pool.query(`SELECT p.*, c.channel_kind, c.channel_id, c.user_id FROM pending_actions p JOIN conversations c ON c.id=p.conversation_id WHERE p.id=$1`, [id]);
+        const p = rows[0] && normalizePhone(rows[0].owner_phone) === normalizePhone(from) ? rows[0] : null;
+        if (!p) { await sendWaCloud(from, `No encuentro el pendiente #${id}.`); logEvento({ ...base, resultado: "ignorado", detalle: `pendiente #${id} no encontrado para este número (${rows[0] ? `existe; dígitos remitente ${String(from).length} vs dueño ${String(rows[0].owner_phone ?? "").length}` : "no existe"})` }); continue; }
         if (!answer) { await sendWaCloud(from, `#${id} (${p.kind}): ${p.summary}\n\nEscribe "${id} tu respuesta" y se la mando al cliente tal cual.`); logEvento({ ...base, resultado: "procesado", detalle: `detalle de #${id} enviado al dueño` }); continue; }
         const client = clients[p.client_slug];
         let entrega = "enviado al cliente";

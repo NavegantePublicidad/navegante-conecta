@@ -1,4 +1,5 @@
 import pg from "pg";
+import { normalizePhone } from "./phone.js";
 
 export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
@@ -65,7 +66,7 @@ export async function upsertClient({ slug, name, owner_phone }) {
   await pool.query(
     `INSERT INTO clients (slug,name,owner_phone) VALUES ($1,$2,$3)
      ON CONFLICT (slug) DO UPDATE SET name=EXCLUDED.name, owner_phone=COALESCE(EXCLUDED.owner_phone, clients.owner_phone)`,
-    [slug, name, owner_phone]
+    [slug, name, owner_phone ? normalizePhone(owner_phone) : null]
   );
 }
 
