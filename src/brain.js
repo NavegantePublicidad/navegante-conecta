@@ -4,7 +4,7 @@ import { addMessage, history, logEvent, setStatus, pool } from "./db.js";
 import { notifyOwner } from "./channels/wacloud.js";
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-4-5";
+const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
 
 const TOOLS = [
   { name: "buscar_producto", description: "Busca refacciones, accesorios o motos en el catálogo del negocio. Úsala antes de dar cualquier precio o existencia.",
