@@ -1,5 +1,5 @@
 import express from "express";
-import { initDb, pool } from "./db.js";
+import { initDb, pool, upsertClient } from "./db.js";
 import { connect } from "./routes/connect.js";
 import { webhooks } from "./routes/webhooks.js";
 import { scheduleReports, dailyReport } from "./report.js";
@@ -23,8 +23,10 @@ app.post("/admin/report/:slug", admin, async (req, res) => { await dailyReport(c
 // Probar el cerebro sin canal: POST /admin/chat/midgard {"user":"luis-test","text":"tienen llanta 90/90-18?"}
 app.post("/admin/chat/:slug", admin, async (req, res) => {
   const client = clients[req.params.slug]; if (!client) return res.sendStatus(404);
-  const conv = await getConversation({ client_slug: client.slug, channel_kind: "test", channel_id: "admin", user_id: req.body.user || "admin", user_name: "Prueba" });
-  res.json({ reply: await reply(client, conv, req.body.text) });
+  try {
+    const conv = await getConversation({ client_slug: client.slug, channel_kind: "test", channel_id: "admin", user_id: req.body.user || "admin", user_name: "Prueba" });
+    res.json({ reply: await reply(client, conv, req.body.text) });
+  } catch (e) { console.error("admin chat", e); res.status(500).json({ error: e.message }); }
 });
 app.get("/admin/stats/:slug", admin, async (req, res) => {
   const { rows } = await pool.query(`SELECT kind, count(*)::int AS n FROM events WHERE client_slug=$1 AND created_at > now() - interval '7 days' GROUP BY kind`, [req.params.slug]);
@@ -32,7 +34,9 @@ app.get("/admin/stats/:slug", admin, async (req, res) => {
 });
 
 const port = process.env.PORT || 8080;
-initDb().then(() => {
+// Las conversaciones apuntan a clients(slug): registrar cada cliente al arrancar (antes solo se hacía en el login de Facebook).
+initDb().then(async () => {
+  for (const c of Object.values(clients)) await upsertClient({ slug: c.slug, name: c.name, owner_phone: c.owner_phone });
   scheduleReports();
   app.listen(port, () => console.log(`navegante-conecta en :${port}`));
 }).catch(e => { console.error("DB init failed", e); process.exit(1); });
