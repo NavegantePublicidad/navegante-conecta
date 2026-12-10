@@ -27,11 +27,13 @@ function verify(req, res) {
 webhooks.get("/webhooks/meta", verify);
 webhooks.get("/webhooks/wa", verify);
 
-function validSignature(req) {
+// Firma de Meta: cada app firma con su propio secreto (Conecta → META_APP_SECRET, Navegante Bot → META_BOT_APP_SECRET).
+function validSignature(req, secret = process.env.META_APP_SECRET) {
   const sig = req.get("x-hub-signature-256");
-  if (!sig || !req.rawBody) return false;
-  const h = "sha256=" + crypto.createHmac("sha256", process.env.META_APP_SECRET).update(req.rawBody).digest("hex");
-  return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(h));
+  if (!sig || !req.rawBody || !secret) return false;
+  const h = "sha256=" + crypto.createHmac("sha256", secret).update(req.rawBody).digest("hex");
+  const a = Buffer.from(sig), b = Buffer.from(h);
+  return a.length === b.length && crypto.timingSafeEqual(a, b); // sin el chequeo de largo, timingSafeEqual truena
 }
 
 // --- Messenger + Instagram DM ---
@@ -84,6 +86,12 @@ webhooks.post("/webhooks/evolution/:slug", async (req, res) => {
 // --- Respuestas del DUEÑO al reporte (WhatsApp Cloud · Navegante Bot) ---
 // "1" → detalle del pendiente 1. "12 $85,000 con alforjas" → responde al cliente del pendiente 12.
 webhooks.post("/webhooks/wa", async (req, res) => {
+  if (!process.env.META_BOT_APP_SECRET) {
+    console.warn("[webhook] META_BOT_APP_SECRET no está definida: /webhooks/wa acepta eventos SIN validar la firma");
+  } else if (!validSignature(req, process.env.META_BOT_APP_SECRET)) {
+    logEvento({ ruta: "wa", resultado: "rechazado", detalle: "firma inválida" });
+    return res.sendStatus(401);
+  }
   res.sendStatus(200);
   for (const entry of req.body.entry || []) for (const ch of entry.changes || []) {
     // Estados de entrega de lo que mandamos (sent/delivered/read/failed)

@@ -18,7 +18,7 @@ Cerebro de mensajes de Navegante Publicidad para los "perritos" (demos usables).
 
 ## Apps de Meta
 - Navegante Conecta `1022901256793532` (Messenger/IG de clientes). Config de login `1124057303570099`. Verify token = `META_VERIFY_TOKEN`.
-- Navegante Bot `2033937960582619` (WhatsApp Cloud de Navegante, para reportes al dueño). Su webhook de WhatsApp debe apuntar a `${PUBLIC_URL}/webhooks/wa`.
+- Navegante Bot `2033937960582619` (WhatsApp Cloud de Navegante, para reportes al dueño). Su webhook de WhatsApp debe apuntar a `${PUBLIC_URL}/webhooks/wa`; la firma se valida con `META_BOT_APP_SECRET` (si falta, solo advierte en logs).
 
 ## Despliegue (EasyPanel, proyecto `n8n`)
 - Servicio tipo Github: `NavegantePublicidad/navegante-conecta`, Dockerfile en raíz, puerto 8080.
