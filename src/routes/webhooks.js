@@ -9,6 +9,16 @@ import { sendWaCloud } from "../channels/wacloud.js";
 
 export const webhooks = Router();
 
+// Log de cada evento entrante: tipo, canal, resultado; remitente enmascarado (52811***1801).
+function mask(id) {
+  const v = String(id ?? "");
+  if (v.length > 9) return `${v.slice(0, 5)}***${v.slice(-4)}`;
+  return v.length > 4 ? `***${v.slice(-4)}` : "***";
+}
+function logEvento({ ruta, canal, tipo, de, resultado, detalle }) {
+  console.log("[webhook]", JSON.stringify({ ruta, canal, tipo, de: de === undefined ? undefined : mask(de), resultado, detalle }));
+}
+
 // --- Verificación (Page, Instagram y WhatsApp Cloud usan el mismo handshake) ---
 function verify(req, res) {
   if (req.query["hub.mode"] === "subscribe" && req.query["hub.verify_token"] === process.env.META_VERIFY_TOKEN) return res.status(200).send(req.query["hub.challenge"]);
@@ -26,25 +36,28 @@ function validSignature(req) {
 
 // --- Messenger + Instagram DM ---
 webhooks.post("/webhooks/meta", async (req, res) => {
-  if (!validSignature(req)) return res.sendStatus(401);
+  if (!validSignature(req)) { logEvento({ ruta: "meta", resultado: "rechazado", detalle: "firma inválida" }); return res.sendStatus(401); }
   res.sendStatus(200); // Meta exige 200 en <20 s; procesamos después
   const body = req.body;
   const kind = body.object === "instagram" ? "instagram" : "page";
   for (const entry of body.entry || []) {
     for (const ev of entry.messaging || []) {
+      const tipo = ev.message ? (ev.message.is_echo ? "eco" : ev.message.text ? "texto" : "adjunto") : ev.postback ? "postback" : ev.read ? "leido" : ev.delivery ? "entrega" : "otro";
+      const base = { ruta: "meta", canal: kind, tipo, de: ev.sender?.id };
       try {
-        if (!ev.message || ev.message.is_echo) continue;
+        if (!ev.message || ev.message.is_echo) { logEvento({ ...base, resultado: "ignorado", detalle: "no es mensaje del cliente" }); continue; }
         const text = ev.message.text || (ev.message.attachments ? "[el cliente mandó una imagen o archivo]" : "");
-        if (!text) continue;
+        if (!text) { logEvento({ ...base, resultado: "ignorado", detalle: "sin texto" }); continue; }
         const channelId = entry.id; // page id o ig account id
         const ch = await getChannel(kind, channelId);
-        if (!ch) { console.warn("[meta] canal no registrado", kind, channelId); continue; }
+        if (!ch) { logEvento({ ...base, resultado: "ignorado", detalle: `canal no registrado ${kind} ${channelId}` }); continue; }
         const client = clients[ch.client_slug];
         const name = await userName({ kind, token: ch.token, userId: ev.sender.id });
         const conv = await getConversation({ client_slug: client.slug, channel_kind: kind, channel_id: channelId, user_id: ev.sender.id, user_name: name });
         const out = await reply(client, conv, text);
         if (out) await sendText({ kind, pageId: kind === "instagram" ? ch.meta.page_id : channelId, token: ch.token, recipientId: ev.sender.id, text: out });
-      } catch (e) { console.error("[meta webhook]", e); }
+        logEvento({ ...base, resultado: "procesado", detalle: out ? `respondido (${client.slug})` : `sin respuesta: conversación en manos del dueño (${client.slug})` });
+      } catch (e) { logEvento({ ...base, resultado: "error", detalle: e.message }); console.error("[meta webhook]", e); }
     }
   }
 });
@@ -72,22 +85,33 @@ webhooks.post("/webhooks/evolution/:slug", async (req, res) => {
 // "1" → detalle del pendiente 1. "12 $85,000 con alforjas" → responde al cliente del pendiente 12.
 webhooks.post("/webhooks/wa", async (req, res) => {
   res.sendStatus(200);
-  try {
-    for (const entry of req.body.entry || []) for (const ch of entry.changes || []) for (const m of ch.value?.messages || []) {
-      if (m.type !== "text") continue;
-      const from = m.from, text = m.text.body.trim();
-      const mt = text.match(/^(\d+)\s*(.*)$/s); if (!mt) continue;
-      const id = Number(mt[1]), answer = mt[2].trim();
-      const { rows } = await pool.query(`SELECT p.*, c.channel_kind, c.channel_id, c.user_id FROM pending_actions p JOIN conversations c ON c.id=p.conversation_id WHERE p.id=$1 AND p.owner_phone=$2`, [id, from]);
-      const p = rows[0]; if (!p) { await sendWaCloud(from, `No encuentro el pendiente #${id}.`); continue; }
-      if (!answer) { await sendWaCloud(from, `#${id} (${p.kind}): ${p.summary}\n\nEscribe "${id} tu respuesta" y se la mando al cliente tal cual.`); continue; }
-      const client = clients[p.client_slug];
-      if (p.channel_kind === "whatsapp") await sendWa(client.slug, p.user_id, answer);
-      else { const chn = await getChannel(p.channel_kind, p.channel_id); await sendText({ kind: p.channel_kind, pageId: p.channel_kind === "instagram" ? chn.meta.page_id : p.channel_id, token: chn.token, recipientId: p.user_id, text: answer }); }
-      await pool.query(`UPDATE pending_actions SET status='answered', answer=$2 WHERE id=$1`, [id, answer]);
-      await pool.query(`INSERT INTO messages (conversation_id,role,content) VALUES ($1,'assistant',$2)`, [p.conversation_id, answer]);
-      await pool.query(`UPDATE conversations SET status='bot' WHERE id=$1`, [p.conversation_id]);
-      await sendWaCloud(from, `Enviado ✅ (#${id}). +30 XP`);
+  for (const entry of req.body.entry || []) for (const ch of entry.changes || []) {
+    // Estados de entrega de lo que mandamos (sent/delivered/read/failed)
+    for (const st of ch.value?.statuses || []) {
+      const err = st.errors?.[0];
+      logEvento({ ruta: "wa", canal: "whatsapp_cloud", tipo: `estado:${st.status}`, de: st.recipient_id, resultado: st.status === "failed" ? "error" : "procesado", detalle: err ? `(#${err.code}) ${err.title || err.message || ""}` : undefined });
     }
-  } catch (e) { console.error("[wa owner webhook]", e); }
+    for (const m of ch.value?.messages || []) {
+      const base = { ruta: "wa", canal: "whatsapp_cloud", tipo: m.type, de: m.from };
+      try {
+        if (m.type !== "text") { logEvento({ ...base, resultado: "ignorado", detalle: "no es texto" }); continue; }
+        const from = m.from, text = m.text.body.trim();
+        const mt = text.match(/^(\d+)\s*(.*)$/s); if (!mt) { logEvento({ ...base, resultado: "ignorado", detalle: "no empieza con número de pendiente" }); continue; }
+        const id = Number(mt[1]), answer = mt[2].trim();
+        const { rows } = await pool.query(`SELECT p.*, c.channel_kind, c.channel_id, c.user_id FROM pending_actions p JOIN conversations c ON c.id=p.conversation_id WHERE p.id=$1 AND p.owner_phone=$2`, [id, from]);
+        const p = rows[0]; if (!p) { await sendWaCloud(from, `No encuentro el pendiente #${id}.`); logEvento({ ...base, resultado: "ignorado", detalle: `pendiente #${id} no encontrado para este número` }); continue; }
+        if (!answer) { await sendWaCloud(from, `#${id} (${p.kind}): ${p.summary}\n\nEscribe "${id} tu respuesta" y se la mando al cliente tal cual.`); logEvento({ ...base, resultado: "procesado", detalle: `detalle de #${id} enviado al dueño` }); continue; }
+        const client = clients[p.client_slug];
+        let entrega = "enviado al cliente";
+        if (p.channel_kind === "whatsapp") await sendWa(client.slug, p.user_id, answer);
+        else if (p.channel_kind === "test") entrega = "conversación de prueba: sin canal de entrega";
+        else { const chn = await getChannel(p.channel_kind, p.channel_id); await sendText({ kind: p.channel_kind, pageId: p.channel_kind === "instagram" ? chn.meta.page_id : p.channel_id, token: chn.token, recipientId: p.user_id, text: answer }); }
+        await pool.query(`UPDATE pending_actions SET status='answered', answer=$2 WHERE id=$1`, [id, answer]);
+        await pool.query(`INSERT INTO messages (conversation_id,role,content) VALUES ($1,'assistant',$2)`, [p.conversation_id, answer]);
+        await pool.query(`UPDATE conversations SET status='bot' WHERE id=$1`, [p.conversation_id]);
+        await sendWaCloud(from, `Enviado ✅ (#${id}). +30 XP`);
+        logEvento({ ...base, resultado: "procesado", detalle: `pendiente #${id} cerrado (${p.channel_kind}: ${entrega})` });
+      } catch (e) { logEvento({ ...base, resultado: "error", detalle: e.message }); console.error("[wa owner webhook]", e); }
+    }
+  }
 });
