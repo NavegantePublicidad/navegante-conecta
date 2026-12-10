@@ -2,7 +2,7 @@ import express from "express";
 import { initDb, pool, upsertClient } from "./db.js";
 import { connect } from "./routes/connect.js";
 import { webhooks } from "./routes/webhooks.js";
-import { scheduleReports, dailyReport } from "./report.js";
+import { scheduleReports, dailyReport, buildReport } from "./report.js";
 import { clients } from "./clients/index.js";
 import { reply } from "./brain.js";
 import { getConversation } from "./db.js";
@@ -19,7 +19,16 @@ app.use(webhooks);
 
 // --- Admin (protegido con ADMIN_TOKEN) ---
 const admin = (req, res, next) => (req.get("authorization") === `Bearer ${process.env.ADMIN_TOKEN}` ? next() : res.sendStatus(401));
-app.post("/admin/report/:slug", admin, async (req, res) => { await dailyReport(clients[req.params.slug]); res.json({ ok: true }); });
+// POST envía el reporte ya; GET (?dry=1) solo regresa el texto para revisarlo, nunca envía.
+app.post("/admin/report/:slug", admin, async (req, res) => {
+  const client = clients[req.params.slug]; if (!client) return res.sendStatus(404);
+  try { res.json({ ok: true, ...(await dailyReport(client)) }); } catch (e) { console.error("[report]", e); res.status(500).json({ error: e.message }); }
+});
+app.get("/admin/report/:slug", admin, async (req, res) => {
+  const client = clients[req.params.slug]; if (!client) return res.sendStatus(404);
+  try { const text = await buildReport(client); req.query.format === "text" ? res.type("text/plain").send(text) : res.json({ dry: true, text }); }
+  catch (e) { console.error("[report]", e); res.status(500).json({ error: e.message }); }
+});
 // Probar el cerebro sin canal: POST /admin/chat/midgard {"user":"luis-test","text":"tienen llanta 90/90-18?"}
 app.post("/admin/chat/:slug", admin, async (req, res) => {
   const client = clients[req.params.slug]; if (!client) return res.sendStatus(404);

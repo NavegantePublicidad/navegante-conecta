@@ -7,6 +7,7 @@ import { sendText, userName } from "../channels/meta.js";
 import { sendWa } from "../channels/evolution.js";
 import { sendWaCloud } from "../channels/wacloud.js";
 import { normalizePhone } from "../phone.js";
+import { reportStatusFailed } from "../report.js";
 
 export const webhooks = Router();
 
@@ -113,6 +114,11 @@ webhooks.post("/webhooks/wa", async (req, res) => {
     for (const st of ch.value?.statuses || []) {
       const err = st.errors?.[0];
       logEvento({ ruta: "wa", canal: "whatsapp_cloud", tipo: `estado:${st.status}`, de: st.recipient_id, resultado: st.status === "failed" ? "error" : "procesado", detalle: err ? `(#${err.code}) ${err.title || err.message || ""}` : undefined });
+      // Si lo que falló fue un reporte nocturno (p. ej. #131047 ventana de 24 h), queda en events; no se reintenta.
+      if (st.status === "failed") {
+        try { const r = await reportStatusFailed(st.id, err); if (r) logEvento({ ruta: "wa", canal: "whatsapp_cloud", tipo: "reporte", de: st.recipient_id, resultado: "error", detalle: `reporte de ${r.client_slug} no entregado (${r.motivo}); sin reintento` }); }
+        catch (e) { console.error("[wa status]", e); }
+      }
     }
     for (const m of ch.value?.messages || []) {
       const base = { ruta: "wa", canal: "whatsapp_cloud", tipo: m.type, de: m.from };
