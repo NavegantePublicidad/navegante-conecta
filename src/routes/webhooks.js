@@ -1,6 +1,6 @@
 import { Router } from "express";
 import crypto from "node:crypto";
-import { getChannel, getConversation, pool } from "../db.js";
+import { getChannel, getConversation, pool, upsertChannel } from "../db.js";
 import { clients } from "../clients/index.js";
 import { reply } from "../brain.js";
 import { sendText, userName } from "../channels/meta.js";
@@ -66,22 +66,36 @@ webhooks.post("/webhooks/meta", async (req, res) => {
 });
 
 // --- WhatsApp del cliente (Evolution) ---
+// Evolution 2.3.x manda event en minúsculas con punto ("messages.upsert", "connection.update"); se aceptan ambas formas.
 webhooks.post("/webhooks/evolution/:slug", async (req, res) => {
   res.sendStatus(200);
+  const b = req.body || {};
+  const ev = String(b.event || "").toLowerCase().replace(/_/g, ".");
+  const base = { ruta: "evolution", canal: "whatsapp", tipo: ev || "sin_evento" };
   const client = clients[req.params.slug];
-  if (!client) return;
-  const b = req.body;
-  if (b.event !== "messages.upsert" && b.event !== "MESSAGES_UPSERT") return;
+  if (!client) { logEvento({ ...base, resultado: "ignorado", detalle: `cliente desconocido ${req.params.slug}` }); return; }
+  if (b.instance && b.instance !== client.slug) { logEvento({ ...base, resultado: "ignorado", detalle: `instancia ${b.instance} no corresponde a ${client.slug}` }); return; }
   const d = b.data;
   try {
-    if (!d || d.key?.fromMe) return;
-    const jid = d.key.remoteJid; if (!jid || jid.endsWith("@g.us")) return; // ignora grupos
-    const text = d.message?.conversation || d.message?.extendedTextMessage?.text || (d.message?.imageMessage ? "[el cliente mandó una imagen]" : "");
-    if (!text) return;
+    if (ev === "connection.update") {
+      if (d?.state === "open") await upsertChannel({ client_slug: client.slug, kind: "whatsapp", external_id: client.slug, name: "WhatsApp" });
+      logEvento({ ...base, resultado: "procesado", detalle: `estado ${d?.state} (${client.slug})` });
+      return;
+    }
+    if (ev !== "messages.upsert") return; // otros eventos no se loguean para no llenar el log
+    const jid = d?.key?.remoteJid;
+    const msgBase = { ...base, de: jid?.replace(/@.*$/, "") };
+    if (!d || d.key?.fromMe) { logEvento({ ...msgBase, resultado: "ignorado", detalle: "mensaje propio" }); return; }
+    if (!jid || jid.endsWith("@g.us") || jid.endsWith("@broadcast")) { logEvento({ ...msgBase, resultado: "ignorado", detalle: "grupo o estado" }); return; }
+    const m = d.message || {};
+    const text = m.conversation || m.extendedTextMessage?.text || m.imageMessage?.caption
+      || (m.imageMessage ? "[el cliente mandó una imagen]" : m.audioMessage ? "[el cliente mandó un audio]" : m.videoMessage ? "[el cliente mandó un video]" : m.documentMessage ? "[el cliente mandó un archivo]" : "");
+    if (!text) { logEvento({ ...msgBase, resultado: "ignorado", detalle: `sin texto (${d.messageType || "?"})` }); return; }
     const conv = await getConversation({ client_slug: client.slug, channel_kind: "whatsapp", channel_id: client.slug, user_id: jid, user_name: d.pushName });
     const out = await reply(client, conv, text);
     if (out) await sendWa(client.slug, jid, out);
-  } catch (e) { console.error("[evolution webhook]", e); }
+    logEvento({ ...msgBase, resultado: "procesado", detalle: out ? `respondido (${client.slug}${jid.endsWith("@lid") ? ", lid" : ""})` : `sin respuesta: conversación en manos del dueño (${client.slug})` });
+  } catch (e) { logEvento({ ...base, resultado: "error", detalle: e.message }); console.error("[evolution webhook]", e); }
 });
 
 // --- Respuestas del DUEÑO al reporte (WhatsApp Cloud · Navegante Bot) ---

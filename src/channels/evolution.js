@@ -18,6 +18,9 @@ export async function createInstance(slug) {
 }
 export async function connectQr(slug) { return evo(`/instance/connect/${slug}`, null, "GET"); }
 export async function instanceState(slug) { return evo(`/instance/connectionState/${slug}`, null, "GET"); }
+// Evolution 2.3.x (Baileys con LID): si WhatsApp no da el número real, remoteJid llega como "xxxx@lid".
+// Ese id no es un teléfono: se manda el jid completo (Evolution lo respeta). Los jid normales se mandan como número.
 export async function sendWa(slug, jid, text) {
-  return evo(`/message/sendText/${slug}`, { number: jid.replace(/@.*$/, ""), text });
+  const number = jid.endsWith("@lid") ? jid : jid.replace(/@.*$/, "");
+  return evo(`/message/sendText/${slug}`, { number, text });
 }

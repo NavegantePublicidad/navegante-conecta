@@ -23,7 +23,7 @@ Cerebro de mensajes de Navegante Publicidad para los "perritos" (demos usables).
 ## Despliegue (EasyPanel, proyecto `n8n`)
 - Servicio tipo Github: `NavegantePublicidad/navegante-conecta`, Dockerfile en raíz, puerto 8080.
 - Postgres existente: crear base `conecta` (`CREATE DATABASE conecta;`) y poner `DATABASE_URL`.
-- Evolution API como servicio aparte en el mismo proyecto (imagen `atendai/evolution-api:v2.2.3`), con `AUTHENTICATION_API_KEY` = `EVOLUTION_API_KEY`.
+- Evolution API como servicio aparte en el mismo proyecto (probado con Evolution v2.3.8; desde 2.3.x algunos remitentes llegan como `xxxx@lid` y `sendWa` manda ese jid completo), con `AUTHENTICATION_API_KEY` = `EVOLUTION_API_KEY`.
 - Variables: ver `.env.example`.
 
 ## Probar sin canales
