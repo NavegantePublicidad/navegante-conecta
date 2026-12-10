@@ -6,6 +6,7 @@ import { scheduleReports, dailyReport, buildReport } from "./report.js";
 import { clients } from "./clients/index.js";
 import { reply } from "./brain.js";
 import { getConversation } from "./db.js";
+import { stats } from "./stats.js";
 
 const app = express();
 app.use(express.json({ verify: (req, _res, buf) => { req.rawBody = buf; } }));
@@ -37,9 +38,12 @@ app.post("/admin/chat/:slug", admin, async (req, res) => {
     res.json({ reply: await reply(client, conv, req.body.text) });
   } catch (e) { console.error("admin chat", e); res.status(500).json({ error: e.message }); }
 });
+// GET /admin/stats/midgard?dias=7&pruebas=0 → métricas por canal + total (ver src/stats.js). pruebas=0 excluye /admin/chat.
 app.get("/admin/stats/:slug", admin, async (req, res) => {
-  const { rows } = await pool.query(`SELECT kind, count(*)::int AS n FROM events WHERE client_slug=$1 AND created_at > now() - interval '7 days' GROUP BY kind`, [req.params.slug]);
-  res.json(rows);
+  const client = clients[req.params.slug]; if (!client) return res.sendStatus(404);
+  const dias = Math.min(Math.max(parseInt(req.query.dias, 10) || 7, 1), 90);
+  try { res.json(await stats(client.slug, { dias, pruebas: req.query.pruebas !== "0" })); }
+  catch (e) { console.error("[stats]", e); res.status(500).json({ error: e.message }); }
 });
 
 const port = process.env.PORT || 8080;
