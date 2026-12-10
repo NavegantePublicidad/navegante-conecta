@@ -2,7 +2,7 @@
 export default {
   slug: "midgard",
   name: "Midgard Motorworks Repair & Customs",
-  owner_phone: "528121996652", // WhatsApp del dueño para reportes y escalados [pendiente confirmar cuál número]
+  owner_phone: process.env.MIDGARD_OWNER_PHONE || "528121996652", // WhatsApp del dueño para reportes y escalados (E.164 sin +); la variable permite un número temporal de pruebas sin dejarlo en el repo
   timezone: "America/Monterrey",
   // Google Sheet publicado como CSV (Archivo → Compartir → Publicar en la web → CSV). Columnas formato Shopify.
   catalog_csv_url: process.env.MIDGARD_CATALOG_CSV || "https://docs.google.com/spreadsheets/d/1hw4r5j1Ze5XOz2KwQmLntYIVXidBB38fkcgwth7NSJM/export?format=csv",
