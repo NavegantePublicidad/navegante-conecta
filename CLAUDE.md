@@ -15,6 +15,7 @@ Cerebro de mensajes de Navegante Publicidad para los "perritos" (demos usables).
 3. Un cliente nuevo = copiar `src/clients/midgard.js`, cambiar datos, registrar en `src/clients/index.js`. No tocar el cerebro.
 4. Tokens de página viven en `channels.token`. No loguearlos.
 5. Meta exige 200 en < 20 s: los webhooks responden primero y procesan después.
+6. `/webhooks/evolution/:slug` exige apikey (header `apikey` o campo `apikey` del body, que es donde la manda Evolution 2.3.x) = `EVOLUTION_API_KEY` o token de la instancia del slug; si no, 403. Requiere `AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES=true` en Evolution (si no, el body llega sin apikey).
 
 ## Apps de Meta
 - Navegante Conecta `1022901256793532` (Messenger/IG de clientes). Config de login `1124057303570099`. Verify token = `META_VERIFY_TOKEN`.

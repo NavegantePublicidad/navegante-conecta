@@ -4,7 +4,7 @@ import { getChannel, getConversation, pool, upsertChannel } from "../db.js";
 import { clients } from "../clients/index.js";
 import { reply } from "../brain.js";
 import { sendText, userName } from "../channels/meta.js";
-import { sendWa } from "../channels/evolution.js";
+import { sendWa, validInstanceKey } from "../channels/evolution.js";
 import { sendWaCloud } from "../channels/wacloud.js";
 import { normalizePhone } from "../phone.js";
 import { reportStatusFailed } from "../report.js";
@@ -68,14 +68,21 @@ webhooks.post("/webhooks/meta", async (req, res) => {
 
 // --- WhatsApp del cliente (Evolution) ---
 // Evolution 2.3.x manda event en minúsculas con punto ("messages.upsert", "connection.update"); se aceptan ambas formas.
+// Autenticado: apikey (header o body) = EVOLUTION_API_KEY o token de la instancia del slug; si no, 403 (ver validInstanceKey).
 webhooks.post("/webhooks/evolution/:slug", async (req, res) => {
-  res.sendStatus(200);
   const b = req.body || {};
   const ev = String(b.event || "").toLowerCase().replace(/_/g, ".");
   const base = { ruta: "evolution", canal: "whatsapp", tipo: ev || "sin_evento" };
   const client = clients[req.params.slug];
-  if (!client) { logEvento({ ...base, resultado: "ignorado", detalle: `cliente desconocido ${req.params.slug}` }); return; }
-  if (b.instance && b.instance !== client.slug) { logEvento({ ...base, resultado: "ignorado", detalle: `instancia ${b.instance} no corresponde a ${client.slug}` }); return; }
+  if (!client) { logEvento({ ...base, resultado: "rechazado", detalle: `cliente desconocido ${req.params.slug}` }); return res.sendStatus(404); }
+  const headerKey = req.get("apikey"), bodyKey = typeof b.apikey === "string" ? b.apikey : undefined;
+  const okKey = (headerKey && await validInstanceKey(client.slug, headerKey)) || (bodyKey && bodyKey !== headerKey && await validInstanceKey(client.slug, bodyKey));
+  if (!okKey) {
+    logEvento({ ...base, resultado: "rechazado", detalle: `apikey ${headerKey || bodyKey ? "no coincide" : "ausente"} (header: ${headerKey ? "sí" : "no"}, body: ${bodyKey ? "sí" : "no"})` });
+    return res.sendStatus(403);
+  }
+  if (b.instance && b.instance !== client.slug) { logEvento({ ...base, resultado: "rechazado", detalle: `instancia ${b.instance} no corresponde a ${client.slug}` }); return res.sendStatus(403); }
+  res.sendStatus(200);
   const d = b.data;
   try {
     if (ev === "connection.update") {
