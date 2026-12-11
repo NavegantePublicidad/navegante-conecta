@@ -44,7 +44,7 @@ export async function templateParams(client, d) {
   d ??= await reportData(client);
   const now = new Date(), tz = { timeZone: client.timezone };
   const fecha = `${now.toLocaleDateString("es-MX", { ...tz, weekday: "long" })} ${now.toLocaleDateString("es-MX", { ...tz, day: "numeric" })} ${now.toLocaleDateString("es-MX", { ...tz, month: "short" }).replace(".", "")}`;
-  const pend = d.pend.length ? `${d.pend.length} (${d.pend.map(p => `#${p.id} ${p.kind}: ${p.summary.slice(0, 50)}`).join("; ")})` : "0";
+  const pend = d.pend.length ? `${d.pend.length} (${d.pend.map(p => `#${p.id} ${p.kind}: ${p.summary.slice(0, 50).trim()}`).join("; ")})` : "0";
   const key = await getDashboardKey(client.slug);
   const url = `${process.env.PUBLIC_URL}/tablero/${client.slug}?k=${encodeURIComponent(key || "")}`;
   return [fecha, d.msgs, d.citas.length, d.pedidos.length, pend, url].map((v, i) => param(v, i === 5 ? 500 : 200));
