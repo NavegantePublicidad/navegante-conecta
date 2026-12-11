@@ -70,3 +70,36 @@ export async function stats(slug, { dias = 7, pruebas = true } = {}) {
   const { rows: [{ desde: d, hasta }] } = await pool.query(`SELECT now() - ($1::int * interval '1 day') AS desde, now() AS hasta`, [dias]);
   return { slug, dias, incluye_pruebas: pruebas, desde: d, hasta, total, por_canal, escaladas_abiertas_total: abiertas.n };
 }
+
+// Datos del tablero del dueño (/tablero/:slug): stats de 7 días sin pruebas + últimas conversaciones + racha.
+// - conversaciones_recientes: las 7 con actividad más reciente en el periodo; resumen = último mensaje del cliente (recortado).
+//   estado: 'escalada' (pendiente abierto) | 'sin_respuesta' (lo último es del cliente) | 'atendida'.
+// - racha_dias: días con mensajes, seguidos hacia atrás desde el más reciente, en que todo mensaje del cliente tuvo respuesta
+//   posterior. Los días sin mensajes no rompen ni suman. Un mensaje sin respuesta de hace menos de 10 min no cuenta todavía (el bot puede estar contestando).
+export async function tablero(client, { dias = 7 } = {}) {
+  const base = await stats(client.slug, { dias, pruebas: false });
+  const [recientes, dias_r] = await Promise.all([
+    pool.query(`
+      SELECT c.channel_kind AS canal, c.user_name AS nombre, u.created_at AS hora,
+        left(regexp_replace(u.content, '\\s+', ' ', 'g'), 90) AS resumen,
+        CASE WHEN EXISTS (SELECT 1 FROM pending_actions p WHERE p.conversation_id=c.id AND p.status='open') THEN 'escalada'
+             WHEN (SELECT m.role FROM messages m WHERE m.conversation_id=c.id AND m.role IN ('user','assistant') ORDER BY m.id DESC LIMIT 1)='user' THEN 'sin_respuesta'
+             ELSE 'atendida' END AS estado
+      FROM conversations c
+      JOIN LATERAL (SELECT m.content, m.created_at FROM messages m WHERE m.conversation_id=c.id AND m.role='user' ORDER BY m.id DESC LIMIT 1) u ON true
+      WHERE c.client_slug=$1 AND c.channel_kind<>'test' AND u.created_at > now() - ($2::int * interval '1 day')
+      ORDER BY u.created_at DESC LIMIT 7`, [client.slug, dias]).then(r => r.rows),
+    pool.query(`
+      WITH u AS (
+        SELECT (m.created_at AT TIME ZONE $2)::date AS d, m.created_at,
+          EXISTS (SELECT 1 FROM messages a WHERE a.conversation_id=m.conversation_id AND a.role='assistant' AND a.created_at >= m.created_at) AS ok
+        FROM messages m JOIN conversations c ON c.id=m.conversation_id
+        WHERE c.client_slug=$1 AND c.channel_kind<>'test' AND m.role='user' AND m.created_at > now() - interval '60 days')
+      SELECT d, bool_and(ok) AS ok FROM u
+      WHERE ok OR created_at < now() - interval '10 minutes'
+      GROUP BY 1 ORDER BY 1 DESC`, [client.slug, client.timezone || "America/Monterrey"]).then(r => r.rows),
+  ]);
+  let racha_dias = 0;
+  for (const r of dias_r) { if (!r.ok) break; racha_dias++; }
+  return { ...base, cliente: { slug: client.slug, nombre: client.name }, conversaciones_recientes: recientes, racha_dias };
+}

@@ -1,12 +1,13 @@
 import express from "express";
-import { initDb, pool, upsertClient } from "./db.js";
+import { readFile } from "node:fs/promises";
+import { initDb, pool, upsertClient, getDashboardKey, validDashboardKey } from "./db.js";
 import { connect } from "./routes/connect.js";
 import { webhooks } from "./routes/webhooks.js";
 import { scheduleReports, dailyReport, buildReport } from "./report.js";
 import { clients } from "./clients/index.js";
 import { reply } from "./brain.js";
 import { getConversation } from "./db.js";
-import { stats } from "./stats.js";
+import { stats, tablero } from "./stats.js";
 
 const app = express();
 app.use(express.json({ verify: (req, _res, buf) => { req.rawBody = buf; } }));
@@ -44,6 +45,29 @@ app.get("/admin/stats/:slug", admin, async (req, res) => {
   const dias = Math.min(Math.max(parseInt(req.query.dias, 10) || 7, 1), 90);
   try { res.json(await stats(client.slug, { dias, pruebas: req.query.pruebas !== "0" })); }
   catch (e) { console.error("[stats]", e); res.status(500).json({ error: e.message }); }
+});
+
+// Clave del tablero del dueño. Solo con ADMIN_TOKEN; no se escribe en logs.
+app.get("/admin/clients/:slug/key", admin, async (req, res) => {
+  const client = clients[req.params.slug]; if (!client) return res.sendStatus(404);
+  res.set("Cache-Control", "no-store").json({ slug: client.slug, dashboard_key: await getDashboardKey(client.slug) });
+});
+
+// --- Tablero del dueño: GET /tablero/:slug?k=<dashboard_key> ---
+// Sirve public/tablero.html con <script>window.STATS=...</script> antes de </head>. Clave inválida o slug desconocido → 404 idéntico.
+const TABLERO = new URL("../public/tablero.html", import.meta.url);
+const noEncontrado = (res) => res.status(404).type("text/plain").send("Not Found");
+// JSON seguro dentro de <script>: los resúmenes vienen de mensajes de clientes y podrían traer "</script>".
+const jsonEnScript = (v) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+app.get("/tablero/:slug", async (req, res) => {
+  const client = clients[req.params.slug];
+  try {
+    if (!client || !(await validDashboardKey(client.slug, req.query.k))) return noEncontrado(res);
+    const [html, data] = await Promise.all([readFile(TABLERO, "utf8"), tablero(client, { dias: 7 })]);
+    const tag = `<script>window.STATS=${jsonEnScript(data)}</script>`;
+    const out = html.includes("</head>") ? html.replace("</head>", () => `${tag}\n</head>`) : tag + html;
+    res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow" }).type("html").send(out);
+  } catch (e) { console.error("[tablero]", e.message); res.status(500).type("text/plain").send("Error"); }
 });
 
 const port = process.env.PORT || 8080;

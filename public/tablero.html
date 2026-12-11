@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Midgard · Tablero</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Michroma&family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700&display=swap">
+<style>
+/* Tablero de taller. Barra de nivel arriba como odómetro, tiles de métricas, luego el canal de feedback elegible (tablero / WhatsApp / PDF / juego) y un simulador del agente.
+   DATOS: los elementos con data-stat="..." se llenan desde /admin/stats/<slug> (ver bloque "DATOS REALES" al final). Sin datos, se muestra la demo. */
+:root{--bg:#070707;--panel:#141416;--panel2:#1b1b1e;--line:#26262a;--fg:#e8e6e1;--muted:#9a968f;--gold:#c49a5c;--gold2:#e0b876;--green:#4fc47f;--red:#e26d5c;--blue:#6fa8ff;--display:'Michroma',sans-serif;--body:'Barlow',system-ui,sans-serif;--cond:'Barlow Condensed',sans-serif;color-scheme:dark}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);line-height:1.5}
+.wrap{max-width:1180px;margin:0 auto;padding:1.6rem 16px}
+h1{font-family:var(--display);font-size:clamp(1rem,2.4vw,1.5rem);letter-spacing:.05em;margin:0}
+h2{font-family:var(--cond);text-transform:uppercase;letter-spacing:.14em;font-size:.9rem;color:var(--gold2);margin:0 0 .8rem}
+.eyebrow{font-family:var(--cond);text-transform:uppercase;letter-spacing:.18em;font-size:.75rem;color:var(--gold);font-weight:600}
+.top{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:1.2rem}
+.pick{display:flex;gap:.4rem;flex-wrap:wrap}
+.pick button{background:none;border:1px solid var(--line);color:var(--muted);font-family:var(--cond);text-transform:uppercase;letter-spacing:.12em;font-size:.8rem;padding:.45rem .8rem;cursor:pointer}
+.pick button.on{border-color:var(--gold);color:var(--gold2)}
+button:focus-visible{outline:2px solid var(--gold2);outline-offset:2px}
+.lvl{background:var(--panel);border:1px solid var(--line);padding:1rem 1.2rem;display:grid;grid-template-columns:auto 1fr auto;gap:1rem;align-items:center;margin-bottom:1rem}
+.lvl .badge{width:64px;height:64px;border-radius:50%;border:2px solid var(--gold);display:grid;place-items:center;font-family:var(--display);font-size:1.2rem;color:var(--gold2);background:radial-gradient(circle at 30% 30%,#2a2010,#0d0d0d)}
+.lvl b{font-family:var(--display);font-size:1rem;letter-spacing:.04em}
+.lvl small{color:var(--muted);display:block;font-family:var(--cond);letter-spacing:.1em;text-transform:uppercase;font-size:.72rem}
+.bar{height:10px;background:#0b0b0b;border:1px solid var(--line);margin-top:.5rem;position:relative;overflow:hidden}
+.bar i{position:absolute;inset:0;width:0;background:linear-gradient(90deg,var(--gold),var(--gold2));transition:width 1.2s ease}
+.streak{text-align:center;font-family:var(--cond)}.streak b{font-size:2rem;color:var(--gold2);display:block;line-height:1;font-variant-numeric:tabular-nums}
+@media(max-width:640px){.lvl{grid-template-columns:auto 1fr}.streak{grid-column:1/-1}}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:.8rem;margin-bottom:1rem}
+@media(max-width:900px){.tiles{grid-template-columns:repeat(2,1fr)}}
+.tile{background:var(--panel);border:1px solid var(--line);padding:1rem;min-width:0}
+.tile .k{font-family:var(--cond);text-transform:uppercase;letter-spacing:.12em;font-size:.72rem;color:var(--muted)}
+.tile .v{font-family:var(--cond);font-size:2rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1;margin:.2rem 0}
+.tile .d{font-size:.8rem;color:var(--muted)}.tile .d.up{color:var(--green)}.tile .d.dn{color:var(--red)}
+.tile svg{width:100%;height:36px;margin-top:.4rem}
+.view{display:none}.view.on{display:block}
+.g2{display:grid;grid-template-columns:1.2fr .8fr;gap:1rem}
+@media(max-width:900px){.g2{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:1px solid var(--line);padding:1.1rem;min-width:0}
+.chart{width:100%;height:220px}
+.list{display:grid;gap:.5rem;font-size:.9rem}
+.row{display:grid;grid-template-columns:auto 1fr auto;gap:.7rem;align-items:center;padding:.5rem .6rem;background:var(--panel2);border-left:3px solid var(--line)}
+.row.ok{border-color:var(--green)}.row.wa{border-color:#25d366}.row.hu{border-color:var(--red)}
+.row .ch{font-family:var(--cond);text-transform:uppercase;letter-spacing:.1em;font-size:.68rem;color:var(--muted);width:52px}
+.row .t{font-family:var(--cond);color:var(--muted);font-variant-numeric:tabular-nums;font-size:.8rem}
+.missions{display:grid;gap:.5rem}
+.m{display:flex;gap:.7rem;align-items:center;padding:.6rem;background:var(--panel2)}
+.m i{width:22px;height:22px;border:1px solid var(--gold);display:grid;place-items:center;font-style:normal;font-size:.8rem;color:var(--gold2);flex:none}
+.m.done i{background:var(--gold);color:#111}.m.done span{color:var(--muted);text-decoration:line-through}
+.m b{margin-left:auto;font-family:var(--cond);color:var(--gold2);white-space:nowrap}
+.waphone{max-width:380px;margin:0 auto;background:#0b141a;border:10px solid #1b1b1d;border-radius:34px;padding:12px;font-family:system-ui,sans-serif}
+.waphone .h{display:flex;gap:10px;align-items:center;color:#e9edef;padding:6px 4px 12px;border-bottom:1px solid #222}
+.waphone .h i{width:36px;height:36px;border-radius:50%;background:var(--gold);display:grid;place-items:center;color:#111;font-weight:700;font-style:normal}
+.bub{background:#202c33;color:#e9edef;border-radius:8px;padding:8px 10px;margin:8px 0;font-size:.86rem;white-space:pre-line;max-width:92%;line-height:1.4}
+.bub.me{background:#005c4b;margin-left:auto}
+.bub small{display:block;text-align:right;color:#8696a0;font-size:.68rem;margin-top:4px}
+.pdf{background:#fff;color:#111;max-width:720px;margin:0 auto;padding:2rem;font-family:Georgia,serif;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.pdf header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #c49a5c;padding-bottom:.6rem;margin-bottom:1rem}
+.pdf h3{font-family:var(--display);font-size:1rem;letter-spacing:.05em;margin:0}
+.pdf .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:.8rem;margin:1rem 0;font-family:var(--cond)}
+.pdf .kpis div{border:1px solid #ddd;padding:.6rem}.pdf .kpis b{display:block;font-size:1.6rem;font-variant-numeric:tabular-nums}
+.pdf table{width:100%;border-collapse:collapse;font-size:.88rem;font-family:var(--body)}.pdf td,.pdf th{border-bottom:1px solid #e5e5e5;padding:.45rem .3rem;text-align:left}
+.pdf .sig{margin-top:1.4rem;font-size:.8rem;color:#666}
+@media(max-width:600px){.pdf{padding:1rem}.pdf .kpis{grid-template-columns:1fr}}
+.game{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+@media(max-width:800px){.game{grid-template-columns:1fr}}
+.track{position:relative;height:120px;background:repeating-linear-gradient(90deg,#1a1a1a 0 40px,#141414 40px 80px);border:1px solid var(--line);overflow:hidden}
+.track::after{content:"";position:absolute;left:0;right:0;top:58px;border-top:3px dashed #3a3a3a}
+.rider{position:absolute;top:30px;left:0;font-size:2.2rem;transition:left 1.4s cubic-bezier(.2,.8,.2,1)}
+.flag{position:absolute;right:10px;top:22px;font-size:2rem}
+.lb{display:grid;gap:.4rem}
+.lb div{display:grid;grid-template-columns:28px 1fr auto;gap:.6rem;padding:.5rem .6rem;background:var(--panel2);font-family:var(--cond);font-variant-numeric:tabular-nums}
+.lb div.me{border:1px solid var(--gold)}
+.trophies{display:flex;gap:.6rem;flex-wrap:wrap}
+.tr{width:72px;text-align:center;font-size:.68rem;color:var(--muted);font-family:var(--cond);text-transform:uppercase;letter-spacing:.05em}
+.tr i{display:block;font-size:1.8rem;font-style:normal;filter:grayscale(1);opacity:.4}
+.tr.got i{filter:none;opacity:1}.tr.got{color:var(--gold2)}
+.sim{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+@media(max-width:800px){.sim{grid-template-columns:1fr}}
+.chat{background:#0b141a;border:1px solid var(--line);height:420px;overflow:auto;padding:12px;display:flex;flex-direction:column;font-family:system-ui,sans-serif}
+.chat .bub{max-width:88%}
+.sim form{display:flex;gap:.5rem;margin-top:.6rem}
+.sim input{flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--fg);padding:.7rem;font:inherit;min-width:0}
+.sim button.send{background:var(--gold);border:0;color:#111;font-family:var(--cond);text-transform:uppercase;letter-spacing:.1em;padding:.7rem 1rem;cursor:pointer}
+.sugs{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.6rem}
+.sugs button{background:none;border:1px solid var(--line);color:var(--muted);font-size:.8rem;padding:.3rem .6rem;cursor:pointer}
+.sugs button:hover{border-color:var(--gold);color:var(--gold2)}
+.toast{position:fixed;left:50%;bottom:1.5rem;transform:translateX(-50%);background:var(--gold);color:#111;font-family:var(--cond);letter-spacing:.1em;text-transform:uppercase;padding:.6rem 1rem;z-index:50;opacity:0;transition:.2s;pointer-events:none}
+.toast.on{opacity:1}
+.demo-note{color:var(--muted);font-family:var(--cond);letter-spacing:.1em;text-transform:uppercase;font-size:.72rem;text-align:center;padding:1rem}
+@media(prefers-reduced-motion:reduce){.bar i,.rider{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="top">
+  <div><div class="eyebrow" data-stat="eyebrow">Midgard Motorworks · Semana 1 del demo</div><h1>Tablero del taller</h1></div>
+  <div class="pick" role="tablist">
+    <button data-v="tablero" class="on">Tablero</button><button data-v="whatsapp">Reporte WhatsApp</button><button data-v="pdf">PDF semanal</button><button data-v="juego">Modo juego</button><button data-v="agente">Probar al agente</button>
+  </div>
+</div>
+
+<div class="lvl">
+  <div class="badge">M</div>
+  <div><small>Nivel 2 de 4</small><b>Mecánico de Midgard</b><div class="bar"><i id="xpbar"></i></div><small style="margin-top:.3rem" id="xptxt">1,240 / 2,000 XP · faltan 760 para "Maestro"</small></div>
+  <div class="streak"><b id="streak">6</b><small>días seguidos<br>respondiendo en &lt; 5 min</small></div>
+</div>
+
+<div class="tiles">
+  <div class="tile"><div class="k">Mensajes atendidos</div><div class="v" data-stat="mensajes">142</div><div class="d up" data-stat="mensajes_d">▲ 100% respondidos · antes ~40%</div><svg viewBox="0 0 100 36" preserveAspectRatio="none"><polyline fill="none" stroke="#c49a5c" stroke-width="2" points="0,30 14,26 28,28 42,18 57,20 71,10 85,12 100,4"/><polyline fill="#c49a5c22" stroke="none" points="0,36 0,30 14,26 28,28 42,18 57,20 71,10 85,12 100,4 100,36"/></svg></div>
+  <div class="tile"><div class="k">Tiempo de respuesta</div><div class="v" data-stat="respuesta">48 s</div><div class="d up">▲ antes: horas o nunca</div><svg viewBox="0 0 100 36" preserveAspectRatio="none"><polyline fill="none" stroke="#4fc47f" stroke-width="2" points="0,4 14,8 28,6 42,14 57,20 71,26 85,28 100,30"/></svg></div>
+  <div class="tile"><div class="k">Citas agendadas</div><div class="v" data-stat="citas">11</div><div class="d" data-stat="citas_d">3 esta semana desde comentarios de FB</div><svg viewBox="0 0 100 36" preserveAspectRatio="none"><g fill="#c49a5c"><rect x="2" y="26" width="10" height="10"/><rect x="16" y="30" width="10" height="6"/><rect x="30" y="20" width="10" height="16"/><rect x="44" y="24" width="10" height="12"/><rect x="58" y="14" width="10" height="22"/><rect x="72" y="18" width="10" height="18"/><rect x="86" y="8" width="10" height="28"/></g></svg></div>
+  <div class="tile"><div class="k">Ventas atribuidas</div><div class="v" data-stat="ventas">$18,450</div><div class="d up" data-stat="ventas_d">9 pedidos · 2 llantas, 3 chamarras, 4 varios</div><svg viewBox="0 0 100 36" preserveAspectRatio="none"><polyline fill="none" stroke="#e0b876" stroke-width="2" points="0,34 14,32 28,30 42,24 57,22 71,16 85,10 100,6"/></svg></div>
+</div>
+
+<!-- TABLERO -->
+<div class="view on" id="v-tablero"><div class="g2">
+  <div class="panel"><h2>Conversaciones de hoy</h2><div class="list" id="convs">
+    <div class="row ok"><span class="ch">WA</span><span>Julio · Italika FT150 · afinación → <b>cita jue 10:00</b></span><span class="t">09:12</span></div>
+    <div class="row ok"><span class="ch">FB</span><span>Comentario "precio?" en Royal Star → respuesta pública + inbox con ficha</span><span class="t">09:40</span></div>
+    <div class="row wa"><span class="ch">IG</span><span>DM "CHAMARRA" → ficha R7 $1,300 → <b>pedido #0043</b>, envío Apodaca</span><span class="t">11:05</span></div>
+    <div class="row ok"><span class="ch">GOOGLE</span><span>Reseña 5★ de Brandon → respuesta aprobada por el dueño ("OK")</span><span class="t">12:30</span></div>
+    <div class="row hu"><span class="ch">WA</span><span>Garantía de pintura (trabajo de agosto) → <b>escalado al dueño</b>, pendiente</span><span class="t">13:15</span></div>
+    <div class="row ok"><span class="ch">WA</span><span>Llanta 2.75-18 → pedido #0044, recoge sábado</span><span class="t">16:48</span></div>
+    <div class="row ok"><span class="ch">WA</span><span>22:10 fuera de horario: "¿abren domingo?" → respondido, cita lunes 9:00</span><span class="t">22:10</span></div>
+  </div></div>
+  <div class="panel"><h2>Misiones de la semana</h2><div class="missions">
+    <div class="m done"><i>✓</i><span>Responder 100% de los comentarios con "precio"</span><b>+150 XP</b></div>
+    <div class="m done"><i>✓</i><span>Contestar las 5 reseñas de Google</span><b>+200 XP</b></div>
+    <div class="m done"><i>✓</i><span>Subir 5 fotos nuevas a Google</span><b>+50 XP</b></div>
+    <div class="m"><i>4</i><span>Cerrar 3 citas más (van 2 de 5)</span><b>+250 XP</b></div>
+    <div class="m"><i>5</i><span>Grabar el video de la semana (jueves)</span><b>+100 XP</b></div>
+    <div class="m"><i>6</i><span>Unificar el WhatsApp oficial en todas las redes</span><b>+300 XP</b></div>
+  </div>
+  <h2 style="margin-top:1.2rem">Por canal (mensajes)</h2>
+  <svg class="chart" viewBox="0 0 400 150" role="img" aria-label="Mensajes por canal" id="canales">
+    <g font-family="Barlow Condensed,sans-serif" font-size="12" fill="#9a968f">
+      <text x="0" y="24">WhatsApp</text><rect x="80" y="12" width="250" height="16" fill="#25d366"/><text x="336" y="24" fill="#e8e6e1">78</text>
+      <text x="0" y="54">Messenger</text><rect x="80" y="42" width="120" height="16" fill="#6fa8ff"/><text x="206" y="54" fill="#e8e6e1">37</text>
+      <text x="0" y="84">Instagram</text><rect x="80" y="72" width="60" height="16" fill="#e1306c"/><text x="146" y="84" fill="#e8e6e1">19</text>
+      <text x="0" y="114">Comentarios</text><rect x="80" y="102" width="20" height="16" fill="#c49a5c"/><text x="106" y="114" fill="#e8e6e1">6</text>
+      <text x="0" y="144">Reseñas</text><rect x="80" y="132" width="7" height="16" fill="#e0b876"/><text x="93" y="144" fill="#e8e6e1">2</text>
+    </g>
+  </svg>
+  </div>
+</div></div>
+
+<!-- WHATSAPP -->
+<div class="view" id="v-whatsapp">
+  <p style="color:var(--muted);max-width:60ch;margin:0 auto 1rem;text-align:center">Cada noche a las 8 pm el dueño recibe esto en su WhatsApp. Contesta "OK" para aprobar respuestas a reseñas o "VER" para abrir el tablero.</p>
+  <div class="waphone">
+    <div class="h"><i>M</i><div><b>Midgard · Reporte</b><br><small style="color:#8696a0">asistente de Navegante</small></div></div>
+    <div class="bub">🏍️ <b>Reporte del día · jueves 22 oct</b>
+
+💬 Mensajes: 23 (100% respondidos, promedio 48 s)
+📅 Citas nuevas: 2 → Julio jue 10:00 (FT150), Marco lun 9:00
+🛒 Pedidos: 2 → #0043 chamarra R7 $1,300 envío · #0044 llanta 2.75-18 $1,000 recoge sáb
+⭐ Reseña 5★ de Brandon respondida
+⚠️ 1 pendiente tuyo: garantía de pintura (Luis R., trabajo de agosto). Responde 1 para ver el caso.
+
+🔥 Racha: 6 días seguidos. Faltan 760 XP para "Maestro".
+Mañana: grabar el video de la semana (misión +100 XP).<small>20:00 ✓✓</small></div>
+    <div class="bub me">1<small>20:14 ✓✓</small></div>
+    <div class="bub">Caso: Luis R. dice que la pintura del tanque (Royal Star, agosto) se está levantando en una esquina. Pide que la revisen. Propuesta de respuesta:
+
+"Luis, lamento lo del tanque. Tráela el sábado a las 10 y la revisamos sin costo; si es falla nuestra, la corregimos en garantía."
+
+Responde OK para enviar, o escribe tu propia respuesta.<small>20:14 ✓✓</small></div>
+    <div class="bub me">OK<small>20:16 ✓✓</small></div>
+    <div class="bub">Enviado ✅ y agendado sáb 10:00. +30 XP por cerrar el pendiente del día.<small>20:16 ✓✓</small></div>
+  </div>
+</div>
+
+<!-- PDF -->
+<div class="view" id="v-pdf">
+  <p style="color:var(--muted);max-width:60ch;margin:0 auto 1rem;text-align:center">Reporte semanal en PDF, cada lunes 8 am por WhatsApp y correo. Para quien prefiere papel en el escritorio del taller.</p>
+  <div class="pdf">
+    <header><div><h3>MIDGARD MOTORWORKS</h3><div style="font-size:.8rem;color:#666">Reporte semanal · 13 al 19 de octubre de 2026</div></div><div style="font-family:var(--cond);color:#c49a5c;font-size:.8rem;letter-spacing:.1em">NAVEGANTE PUBLICIDAD</div></header>
+    <div class="kpis"><div>Mensajes<b>142</b>100% respondidos · 48 s promedio</div><div>Citas<b>11</b>8 asistieron · 2 reprogramadas</div><div>Ventas atribuidas<b>$18,450</b>9 pedidos · ticket promedio $2,050</div></div>
+    <table><thead><tr><th>Día</th><th>Mensajes</th><th>Citas</th><th>Pedidos</th><th>Pendientes del dueño</th></tr></thead><tbody>
+      <tr><td>Lun 13</td><td>19</td><td>2</td><td>1</td><td>0</td></tr><tr><td>Mar 14</td><td>24</td><td>1</td><td>2</td><td>1 (precio Royal Star)</td></tr><tr><td>Mié 15</td><td>21</td><td>3</td><td>1</td><td>0</td></tr><tr><td>Jue 16</td><td>23</td><td>2</td><td>2</td><td>1 (garantía)</td></tr><tr><td>Vie 17</td><td>28</td><td>2</td><td>2</td><td>0</td></tr><tr><td>Sáb 18</td><td>18</td><td>1</td><td>1</td><td>0</td></tr><tr><td>Dom 19</td><td>9</td><td>0</td><td>0</td><td>0</td></tr>
+    </tbody></table>
+    <p style="font-size:.9rem"><b>Lo que más preguntaron:</b> precio de motos seminuevas (31), llantas por medida (22), horario y ubicación (18), afinación Italika (14), chamarras (11).</p>
+    <p style="font-size:.9rem"><b>Recomendación de la semana:</b> publicar el precio de la Royal Star o un rango ("desde $X") reduce 31 conversaciones a 5 y acelera el cierre.</p>
+    <div class="sig">Nivel actual: Mecánico de Midgard · 1,240 XP · Racha 6 días. Próxima misión: unificar WhatsApp oficial (+300 XP).</div>
+  </div>
+</div>
+
+<!-- JUEGO -->
+<div class="view" id="v-juego"><div class="game">
+  <div class="panel"><h2>Carrera de la semana</h2>
+    <p style="color:var(--muted);font-size:.9rem;margin:0 0 .8rem">Cada cita, pedido y reseña empuja tu moto hacia la meta del viernes. Llegar = recompensa real (p. ej. una semana de anuncios en Meta pagada por Navegante).</p>
+    <div class="track"><span class="rider" id="rider">🏍️</span><span class="flag">🏁</span></div>
+    <div style="display:flex;justify-content:space-between;font-family:var(--cond);color:var(--muted);margin-top:.4rem"><span>Lunes</span><span id="prog">62% de la meta</span><span>Viernes</span></div>
+    <div style="display:flex;gap:.5rem;margin-top:.8rem;flex-wrap:wrap"><button class="send" style="background:var(--gold);border:0;color:#111;font-family:var(--cond);text-transform:uppercase;letter-spacing:.1em;padding:.5rem .9rem;cursor:pointer" data-xp="50" data-what="Cita agendada">+ Simular cita (+50 XP)</button><button style="background:none;border:1px solid var(--gold);color:var(--gold2);font-family:var(--cond);text-transform:uppercase;letter-spacing:.1em;padding:.5rem .9rem;cursor:pointer" data-xp="100" data-what="Pedido confirmado">+ Simular pedido (+100 XP)</button></div>
+    <h2 style="margin-top:1.2rem">Trofeos</h2>
+    <div class="trophies">
+      <div class="tr got"><i>⚡</i>Primer minuto</div><div class="tr got"><i>⭐</i>5 reseñas</div><div class="tr got"><i>🔥</i>Racha 5</div><div class="tr"><i>🛒</i>10 pedidos</div><div class="tr"><i>📅</i>Agenda llena</div><div class="tr"><i>👑</i>Leyenda</div>
+    </div>
+  </div>
+  <div class="panel"><h2>Tabla de talleres (anónima)</h2>
+    <p style="color:var(--muted);font-size:.9rem;margin:0 0 .8rem">Compite contra otros talleres del programa Navegante. Solo se comparan tiempos de respuesta y % atendido, nunca ventas.</p>
+    <div class="lb">
+      <div><span>1</span><span>Taller · San Nicolás</span><span>41 s · 100%</span></div>
+      <div class="me"><span>2</span><span><b style="color:var(--gold2)">Midgard · Guadalupe</b></span><span>48 s · 100%</span></div>
+      <div><span>3</span><span>Taller · Apodaca</span><span>2 min · 97%</span></div>
+      <div><span>4</span><span>Taller · Escobedo</span><span>6 min · 91%</span></div>
+      <div><span>5</span><span>Promedio sin agente</span><span>3 h · 40%</span></div>
+    </div>
+  </div>
+</div></div>
+
+<!-- AGENTE -->
+<div class="view" id="v-agente"><div class="sim">
+  <div class="panel"><h2>Simulador del agente (WhatsApp)</h2>
+    <div class="chat" id="chat"></div>
+    <form id="simf"><input id="simi" placeholder="Escribe como cliente…" autocomplete="off"><button class="send" type="submit">Enviar</button></form>
+    <div class="sugs" id="sugs"></div>
+  </div>
+  <div class="panel"><h2>Qué está pasando por detrás</h2>
+    <div class="list" id="log"><div class="row"><span class="ch">INFO</span><span>El agente usa la base de conocimiento del negocio (horario, dirección, precios publicados, políticas). Lo que no sabe, lo escala al dueño en vez de inventarlo.</span><span class="t"></span></div></div>
+  </div>
+</div></div>
+
+<div class="demo-note" id="note">Tablero de demostración · cifras ilustrativas de una semana tipo · el simulador responde con reglas, el agente real usa IA con el mismo conocimiento</div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+let xp=1240;const need=2000;
+let barXp=null; /* con datos reales, la barra de nivel usa barXp; el modo juego sigue con xp (demo) */
+function setxp(){const lx=barXp??xp;document.getElementById('xpbar').style.width=Math.min(100,lx/need*100)+'%';document.getElementById('xptxt').textContent=`${lx.toLocaleString('es-MX')} / ${need.toLocaleString('es-MX')} XP · faltan ${Math.max(0,need-lx).toLocaleString('es-MX')} para "Maestro"`;
+ const pct=Math.min(100,Math.round(xp/need*100));document.getElementById('rider').style.left=`calc(${pct}% - ${pct>50?48:0}px)`;document.getElementById('prog').textContent=pct+'% de la meta';}
+setTimeout(setxp,100);
+function toast(t){const e=document.getElementById('toast');e.textContent=t;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),1600)}
+document.querySelectorAll('.pick button').forEach(b=>b.onclick=()=>{location.hash=b.dataset.v});
+function route(){const h=(location.hash||'#tablero').slice(1);document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+h));document.querySelectorAll('.pick button').forEach(b=>b.classList.toggle('on',b.dataset.v===h));}
+addEventListener('hashchange',route);route();
+document.querySelectorAll('[data-xp]').forEach(b=>b.onclick=()=>{xp+= +b.dataset.xp;setxp();toast(b.dataset.what+' · +'+b.dataset.xp+' XP');});
+/* simulator */
+const chat=document.getElementById('chat'),log=document.getElementById('log');
+function bub(t,me){const d=document.createElement('div');d.className='bub'+(me?' me':'');d.innerHTML=t.replace(/\n/g,'<br>')+`<small>${new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'})} ✓✓</small>`;chat.appendChild(d);chat.scrollTop=chat.scrollHeight}
+function addlog(ch,t,cls){const d=document.createElement('div');d.className='row '+(cls||'ok');d.innerHTML=`<span class="ch">${ch}</span><span>${t}</span><span class="t">${new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'})}</span>`;log.prepend(d)}
+const RULES=[
+ {k:/llanta|90\/90|2\.75/i,r:'Sí tenemos 90/90-18 y 2.75-18 en promo a $1,000 c/u (antes $1,200), y el montaje va incluido si la pones aquí en el taller 🔧\n¿La pasas a montar o te la enviamos? El envío es $80 en Monterrey.',l:'buscar_producto("llanta") → 2 resultados en existencia'},
+ {k:/chamarra|protecc/i,r:'Tenemos chamarra con protecciones CE en hombros, codos y espalda a $1,300: una camuflada y la R7 verde, tallas M a XXL.\n¿Te mando fotos de las dos o prefieres venir a probártela? Estamos en Golondrinas 201 A, L–V 9 a 6.',l:'buscar_producto("chamarra") → 2 resultados'},
+ {k:/buff/i,r:'Los Buff están a $120, varios diseños (calavera, bandera, azteca). ¿Cuántos quieres? Si pides arriba de $1,500 el envío va gratis.',l:'buscar_producto("buff")'},
+ {k:/royal|indian|scout|moto.*(venta|precio)|precio.*moto|cu[aá]nto.*(royal|indian)/i,r:'La Royal Star 2005 y la Indian Scout Bobber 2025 están disponibles y revisadas en taller 🏍️. El precio te lo confirma el dueño hoy mismo; ya le avisé.\nMientras, ¿te agendo para que la pruebes? Puedes apartarla con $10,000 y liquidarla antes de diciembre. ¿Cómo te llamas?',l:'Precio de seminueva no publicado → escalar(dueño, "precio Royal Star") + ofrecer prueba',c:'hu'},
+ {k:/afinaci|servicio|mantenimiento|aceite|frenos|balatas|cadena|no (arranca|prende)|ruido|falla/i,r:'Claro, eso lo vemos aquí. ¿Qué moto tienes (marca, modelo y año) y qué le está pasando? Con eso te agendo: tenemos L–V 9 a 6 y sábado 9 a 1.',l:'Intento de cita → flujo_cita paso 1 (pedir moto y síntoma)'},
+ {k:/italika|ft150|ft 150|honda|yamaha|harley|bajaj|vento|kawasaki/i,r:'Perfecto. ¿Qué día te acomoda traerla? Mañana tengo 9:00, 11:00 y 16:00 libres. Te la revisamos y te cotizamos antes de tocar nada.',l:'flujo_cita paso 2 → agendar_cita(slots disponibles)'},
+ {k:/\b(9|11|16|ma[nñ]ana|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado)\b/i,r:'Listo ✅ Te espero mañana a las 9:00 en Golondrinas 201 A, Jardines de la Pastora (entre Valparaíso y Matancillas). Te mando recordatorio un día antes. ¿A nombre de quién la agendo?',l:'agendar_cita() → evento creado en Google Calendar · +50 XP al dueño',c:'wa'},
+ {k:/horario|abren|cierran|domingo|hora/i,r:'Abrimos lunes a viernes de 9:00 a 18:00 y sábado de 9:00 a 13:00. Domingo descansamos 😎\n¿Te agendo algo para la semana?',l:'Pregunta de horario → base de conocimiento'},
+ {k:/d[oó]nde|direcci|ubicaci|llegar|mapa/i,r:'Estamos en Golondrinas 201 A, Col. Jardines de la Pastora, Guadalupe (entre Valparaíso y Matancillas) 📍\nMapa: maps.google.com/?q=Midgard+Motor+Works+Guadalupe\n¿Vienes hoy? Cerramos a las 6.',l:'Pregunta de ubicación → base de conocimiento'},
+ {k:/apart|enganche|10,?000|plazos|pagos/i,r:'El apartado es con $10,000: firmamos contrato con precio fijo, la moto se queda en resguardo y la liquidas en pagos antes de diciembre. Requisitos: INE y comprobante de domicilio.\n¿Cuál moto te interesa? Te agendo para verla.',l:'Pregunta de apartado → política publicada el 19 oct'},
+ {k:/env[ií]o|mandan|paqueter/i,r:'Sí. En Monterrey y área metropolitana entregamos el mismo día ($80, gratis arriba de $1,500). Al resto del país por paquetería en 2 a 5 días. ¿Qué necesitas que te enviemos?',l:'Política de envíos'},
+ {k:/garant|mal|queja|reclam|se levant|no qued/i,r:'Lamento que haya quedado así. Pásame la fecha o el número de nota y en este momento lo reviso con el taller para que te contesten hoy mismo.',l:'Queja detectada → escalar(dueño) con resumen',c:'hu'},
+ {k:/gracias|ok|va|sale/i,r:'¡Va! Cualquier cosa aquí estoy. 🏍️',l:'Cierre'},
+];
+function reply(t){for(const r of RULES){if(r.k.test(t)){addlog('AGENTE',r.l,r.c);return r.r}}addlog('AGENTE','Sin coincidencia en base de conocimiento → escalar(dueño) y pedir nombre','hu');return 'Eso lo confirmo con el taller y te escribo hoy mismo. Mientras, ¿cómo te llamas y qué moto tienes?'}
+const SUGS=['¿Tienen llanta 90/90-18?','Cuánto cuesta la Royal Star?','Cuánto por afinación de una Italika FT150','¿A qué hora abren el sábado?','Me quedó mal la pintura del tanque','¿Dónde están?'];
+document.getElementById('sugs').innerHTML=SUGS.map(s=>`<button type="button">${s}</button>`).join('');
+document.getElementById('sugs').onclick=e=>{if(e.target.tagName==='BUTTON'){send(e.target.textContent)}};
+function send(t){if(!t.trim())return;bub(t,true);addlog('WA','Mensaje entrante: "'+t+'"','');setTimeout(()=>bub(reply(t)),700+Math.random()*600)}
+document.getElementById('simf').onsubmit=e=>{e.preventDefault();const i=document.getElementById('simi');send(i.value);i.value=''};
+bub('¡Hola! Soy el asistente de Midgard Motorworks 🏍️ ¿En qué te ayudo? Refacciones, cita de taller o motos seminuevas.');
+
+/* ===== DATOS REALES =====
+   Si la página se sirve desde el servidor en /tablero/<slug>?k=<clave>, el servidor inyecta
+   window.STATS (misma forma que /admin/stats/<slug>) y aquí se pintan los tiles,
+   las conversaciones y el gráfico por canal. Si no hay STATS, se queda la demo.
+   Extras del servidor: cliente {slug,nombre}, conversaciones_recientes [{canal,nombre,resumen,hora,estado}], racha_dias.
+   XP de la barra de nivel = citas*50 + pedidos*100 + escaladas cerradas*30 (7 días). Reporte WhatsApp, PDF y Juego siguen en demo.
+   Todo texto que viene de clientes se pinta con textContent (nunca innerHTML). */
+if(window.STATS){(function(S){
+  const T=S.total||{}, $=q=>document.querySelector(q), stat=k=>$(`[data-stat="${k}"]`);
+  const set=(k,t,cls)=>{const e=stat(k);if(!e)return;e.textContent=t;if(cls!==undefined)e.className='d '+cls};
+  const n=v=>Number(v||0).toLocaleString('es-MX');
+  const dur=s=>s==null?'—':s<60?`${s} s`:s<3600?`${Math.round(s/60)} min`:`${(s/3600).toFixed(1)} h`;
+  const CANAL={page:['FB','Messenger','#6fa8ff'],instagram:['IG','Instagram','#e1306c'],whatsapp:['WA','WhatsApp','#25d366']};
+  const canal=k=>CANAL[k]||[String(k).slice(0,6).toUpperCase(),k,'#c49a5c'];
+
+  /* encabezado y nota */
+  set('eyebrow',`${(S.cliente&&S.cliente.nombre)||S.slug} · últimos ${S.dias||7} días`);
+  $('#note').textContent='Datos reales del asistente · se actualiza al recargar';
+  document.title=`${(S.cliente&&S.cliente.nombre)||S.slug} · Tablero`;
+
+  /* tiles */
+  const resp=T.conversaciones_respondidas||0, tot=resp+(T.conversaciones_sin_respuesta||0);
+  const pct=tot?Math.round(resp/tot*100):null;
+  set('mensajes',n(T.mensajes_atendidos));
+  set('mensajes_d',pct==null?'Sin conversaciones en el periodo':`${pct===100?'▲ ':''}${pct}% de conversaciones respondidas · ${n(T.conversaciones)} en total`,pct===100?'up':pct==null?'':'dn');
+  set('respuesta',dur(T.primera_respuesta_seg_promedio));
+  const rd=stat('respuesta').nextElementSibling; if(rd){rd.textContent=T.primera_respuesta_seg_mediana==null?'primera respuesta del asistente':`mediana ${dur(T.primera_respuesta_seg_mediana)} · primera respuesta`;rd.className='d'}
+  set('citas',n(T.citas));
+  const porCanal=(k)=>Object.entries(S.por_canal||{}).filter(([,v])=>v[k]>0).map(([c,v])=>`${v[k]} ${canal(c)[1]}`).join(' · ');
+  set('citas_d',T.citas?porCanal('citas'):'Ninguna en el periodo','');
+  set('ventas','$'+n(T.pedidos_monto));
+  set('ventas_d',`${n(T.pedidos)} pedido${T.pedidos==1?'':'s'}${T.pedidos?' · '+porCanal('pedidos'):''}`,T.pedidos?'up':'');
+  document.querySelectorAll('.tile svg').forEach(e=>e.style.display='none'); /* las mini-gráficas son de la demo: sin serie diaria real no se muestran */
+
+  /* últimas conversaciones */
+  const convs=$('#convs'); convs.previousElementSibling.textContent='Últimas conversaciones'; convs.replaceChildren();
+  const hoy=new Date().toDateString();
+  const hora=iso=>{const d=new Date(iso),t=d.toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'});return d.toDateString()===hoy?t:d.toLocaleDateString('es-MX',{weekday:'short'})+' '+t};
+  const EST={atendida:['ok',''],escalada:['hu',' → escalado al dueño'],sin_respuesta:['',' → sin respuesta aún']};
+  const el=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e};
+  for(const c of S.conversaciones_recientes||[]){
+    const [cls,suf]=EST[c.estado]||['',''];
+    const row=el('div','row '+cls), mid=el('span');
+    mid.append(`${c.nombre||'Cliente'} · “${c.resumen||'(sin texto)'}”`); if(suf)mid.append(el('b',null,suf));
+    row.append(el('span','ch',canal(c.canal)[0]),mid,el('span','t',c.hora?hora(c.hora):''));
+    convs.append(row);
+  }
+  if(!convs.children.length){const r=el('div','row');r.append(el('span','ch','—'),el('span',null,'Sin conversaciones en los últimos 7 días'),el('span','t',''));convs.append(r)}
+
+  /* gráfico por canal: mensajes atendidos */
+  const svg=$('#canales'), NS='http://www.w3.org/2000/svg';
+  const filas=Object.entries(S.por_canal||{}).map(([c,v])=>[c,v.mensajes_atendidos||0]).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]);
+  const g=document.createElementNS(NS,'g'); g.setAttribute('font-family','Barlow Condensed,sans-serif'); g.setAttribute('font-size','12'); g.setAttribute('fill','#9a968f');
+  const max=Math.max(1,...filas.map(f=>f[1]));
+  const sv=(tag,a,txt)=>{const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);if(txt!=null)e.textContent=txt;g.append(e)};
+  filas.forEach(([c,v],i)=>{const y=12+i*30,w=Math.max(3,Math.round(v/max*250)),[,nom,col]=canal(c);
+    sv('text',{x:0,y:y+12},nom);sv('rect',{x:80,y,width:w,height:16,fill:col});sv('text',{x:86+w,y:y+12,fill:'#e8e6e1'},n(v))});
+  if(!filas.length) sv('text',{x:0,y:24},'Sin mensajes en el periodo');
+  svg.setAttribute('viewBox',`0 0 400 ${Math.max(40,filas.length*30+6)}`); svg.style.height=Math.max(60,filas.length*44)+'px';
+  svg.replaceChildren(g); svg.previousElementSibling.textContent='Por canal (mensajes atendidos)';
+
+  /* racha y XP */
+  $('#streak').textContent=n(S.racha_dias);
+  $('#streak').nextElementSibling.innerHTML='días seguidos<br>con 100% respondido';
+  barXp=(T.citas||0)*50+(T.pedidos||0)*100+(T.escaladas_cerradas||0)*30;
+  setxp();
+})(window.STATS)}
+</script>
+</body>
+</html>

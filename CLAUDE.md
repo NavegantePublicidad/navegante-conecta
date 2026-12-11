@@ -27,6 +27,11 @@ Cerebro de mensajes de Navegante Publicidad para los "perritos" (demos usables).
 - Evolution API como servicio aparte en el mismo proyecto (probado con Evolution v2.3.8; desde 2.3.x algunos remitentes llegan como `xxxx@lid` y `sendWa` manda ese jid completo), con `AUTHENTICATION_API_KEY` = `EVOLUTION_API_KEY`.
 - Variables: ver `.env.example`.
 
+## Tablero del dueño
+- `GET /tablero/:slug?k=<dashboard_key>` sirve `public/tablero.html` con `window.STATS` (stats de 7 días sin pruebas + `cliente`, `conversaciones_recientes`, `racha_dias`). Clave inválida → 404 sin pistas.
+- La clave vive en `clients.dashboard_key` (24 chars, se genera al registrar el cliente). Consultarla: `GET /admin/clients/:slug/key` con `ADMIN_TOKEN`. No pegarla en logs, commits ni reportes.
+- En el HTML, todo texto de clientes se pinta con `textContent`. Vistas Reporte WhatsApp, PDF y Juego siguen en demo.
+
 ## Probar sin canales
 `curl -X POST $PUBLIC_URL/admin/chat/midgard -H "authorization: Bearer $ADMIN_TOKEN" -H "content-type: application/json" -d '{"user":"t1","text":"tienen llanta 90/90-18?"}'`
 
