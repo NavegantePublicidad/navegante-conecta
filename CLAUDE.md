@@ -7,7 +7,7 @@ Cerebro de mensajes de Navegante Publicidad para los "perritos" (demos usables).
 - `/conectar/:slug/whatsapp` → QR de Evolution API para el número del cliente.
 - `/webhooks/meta` (Messenger + Instagram), `/webhooks/evolution/:slug` (WhatsApp cliente), `/webhooks/wa` (respuestas del dueño vía WhatsApp Cloud · app Navegante Bot).
 - `src/brain.js`: Claude (`ANTHROPIC_MODEL`) con tools `buscar_producto` (Google Sheet CSV, columnas Shopify), `agendar_cita`, `crear_pedido`, `escalar`. Historial por conversación en Postgres (últimos 20 mensajes).
-- `src/report.js`: cron 20:00 hora del cliente → reporte al WhatsApp del dueño. El dueño responde `"<id> texto"` y el texto llega al cliente final; la conversación vuelve a modo bot.
+- `src/report.js`: cron 20:00 hora del cliente → reporte al WhatsApp del dueño con la plantilla `reporte_diario` (es_MX, UTILITY, WABA de Navegante; {{6}} = liga al tablero con su clave). Si la plantilla no está APPROVED o falla, cae al texto libre (solo llega con ventana de 24 h abierta; si no, `reporte_fallido`). Probar: `GET /admin/report/:slug` (dry, clave oculta) y `?send=1` (envío real). El dueño responde `"<id> texto"` y el texto llega al cliente final; la conversación vuelve a modo bot.
 
 ## Reglas
 1. Nunca inventar precios: si `buscar_producto` no regresa nada, el prompt obliga a escalar.

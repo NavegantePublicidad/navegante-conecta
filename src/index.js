@@ -3,7 +3,8 @@ import { readFile } from "node:fs/promises";
 import { initDb, pool, upsertClient, getDashboardKey, validDashboardKey } from "./db.js";
 import { connect } from "./routes/connect.js";
 import { webhooks } from "./routes/webhooks.js";
-import { scheduleReports, dailyReport, buildReport } from "./report.js";
+import { scheduleReports, dailyReport, buildReport, templateParams, TEMPLATE } from "./report.js";
+import { templateStatus } from "./channels/wacloud.js";
 import { clients } from "./clients/index.js";
 import { reply } from "./brain.js";
 import { getConversation } from "./db.js";
@@ -21,14 +22,21 @@ app.use(webhooks);
 
 // --- Admin (protegido con ADMIN_TOKEN) ---
 const admin = (req, res, next) => (req.get("authorization") === `Bearer ${process.env.ADMIN_TOKEN}` ? next() : res.sendStatus(401));
-// POST envía el reporte ya; GET (?dry=1) solo regresa el texto para revisarlo, nunca envía.
+// POST o GET ?send=1 envían el reporte ya (una vez por llamada). GET sin send solo muestra qué se mandaría:
+// estado de la plantilla, sus parámetros (con la clave del tablero oculta) y el texto libre de respaldo.
 app.post("/admin/report/:slug", admin, async (req, res) => {
   const client = clients[req.params.slug]; if (!client) return res.sendStatus(404);
   try { res.json({ ok: true, ...(await dailyReport(client)) }); } catch (e) { console.error("[report]", e); res.status(500).json({ error: e.message }); }
 });
 app.get("/admin/report/:slug", admin, async (req, res) => {
   const client = clients[req.params.slug]; if (!client) return res.sendStatus(404);
-  try { const text = await buildReport(client); req.query.format === "text" ? res.type("text/plain").send(text) : res.json({ dry: true, text }); }
+  try {
+    if (req.query.send === "1") { const r = await dailyReport(client); console.log(`[report] envío manual ${client.slug}: ${r.enviado ? "enviado" : "no enviado"} vía ${r.via || "-"}`); return res.json({ ok: true, ...r }); }
+    const text = await buildReport(client);
+    if (req.query.format === "text") return res.type("text/plain").send(text);
+    const params = (await templateParams(client)).map(p => p.replace(/([?&]k=)[^&]+/, "$1***"));
+    res.json({ dry: true, plantilla: { ...TEMPLATE, estado: await templateStatus(TEMPLATE.name, TEMPLATE.language), params }, text });
+  }
   catch (e) { console.error("[report]", e); res.status(500).json({ error: e.message }); }
 });
 // Probar el cerebro sin canal: POST /admin/chat/midgard {"user":"luis-test","text":"tienen llanta 90/90-18?"}
